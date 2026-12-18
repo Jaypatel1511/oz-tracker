@@ -32,8 +32,8 @@ import pytest
 
 import oztracker.benefits.qof as qof_mod
 from oztracker import (
-    OZCalculationError, OZInvestment, OZPortfolio, calculate_benefits,
-    compare_scenarios,
+    OZ1NotApplicableError, OZCalculationError, OZInvestment, OZPortfolio,
+    calculate_benefits, compare_scenarios,
 )
 
 
@@ -66,13 +66,18 @@ def freeze_today(monkeypatch):
 
 # ── The recon grid: no exit date anywhere, so the clock decides ──────────────
 #
-# 0.2.0 at these dates: 2020-03-01 went 10% -> 15% on 2027-03-15;
-# 2022-03-01 went 0% -> 10% on 2027-03-02 and -> 15% on 2029-03-02.
+# 0.2.0 at these dates (day-by-day scan of the 0.2.0 wheel, 2026-12-01 to
+# 2031-12-31, identical for the today fallback and for explicit exits):
+# 2020-03-01 went 10% -> 15% on 2027-03-02 (2,557 days / 365.25 >= 7);
+# 2022-03-01 went 0% -> 10% on 2027-03-02 and -> 15% on 2029-03-01.
+# An earlier draft of this comment, and the message of commit db297ee, said
+# 2027-03-15 and 2029-03-02; those dates were wrong.
 
 GRID_DATES = [
     (2026, 12, 18), (2026, 12, 31), (2027, 1, 1), (2027, 1, 2),
     (2027, 3, 1), (2027, 3, 2), (2027, 3, 14), (2027, 3, 15), (2027, 3, 16),
-    (2028, 1, 1), (2028, 6, 30), (2029, 3, 1), (2029, 3, 2), (2029, 3, 3),
+    (2028, 1, 1), (2028, 6, 30), (2029, 2, 28), (2029, 3, 1), (2029, 3, 2),
+    (2029, 3, 3),
     (2030, 1, 1), (2030, 6, 30), (2030, 12, 31),
 ]
 
@@ -183,7 +188,29 @@ def test_time_value_factor_uses_capped_period():
     assert b.deferred_tax_savings == round(expected, 0)
 
 
+@pytest.mark.parametrize("today,total_020", [
+    ((2027, 1, 1), 11_514), ((2027, 3, 1), 11_898),
+])
+def test_2022_total_before_the_0_2_0_step_up_flip(freeze_today, today,
+                                                 total_020):
+    """0.2.0 already overstated the 2022-03-01 total between 2027-01-01 and
+    2027-03-01, before any step-up: the time-value heuristic kept growing past
+    inclusion ($11,514 on 2027-01-01 up to $11,898 on 2027-03-01). 0.2.1 holds
+    it at the 2026-12-31 figure."""
+    freeze_today(*today)
+    b = calculate_benefits(_oz1("2022-03-01"))
+    assert b.total_tax_benefit == 11_507
+    assert b.total_tax_benefit != total_020
+
+
 # ── OZ 1.0 cannot be dated after 2026-12-31 ──────────────────────────────────
+
+def test_post_2026_oz1_error_is_a_calculation_error_subclass():
+    """Existing `except OZCalculationError` callers keep catching it."""
+    assert issubclass(OZ1NotApplicableError, OZCalculationError)
+    with pytest.raises(OZ1NotApplicableError):
+        calculate_benefits(_oz1("2027-01-01", exit_date="2037-01-01"))
+
 
 def test_oz1_dated_after_2026_raises():
     with pytest.raises(OZCalculationError) as exc:
@@ -228,6 +255,55 @@ def test_portfolio_lists_post_2026_oz1_as_undeterminable():
     p.add(_oz1("2027-02-01", exit_date="2037-02-01"))
     undet = p.undeterminable_benefits()
     assert len(undet) == 1 and "2026-12-31" in undet[0][1]
+
+
+def _late_oz1_portfolio(with_future_oz2=False):
+    p = OZPortfolio(name="P")
+    p.add(_oz1("2020-03-01", exit_date="2027-06-01"))
+    late = _oz1("2027-02-01", exit_date="2037-02-01", amount=2_000_000)
+    late.id = "LATE"
+    p.add(late)
+    if with_future_oz2:
+        p.add(OZInvestment(
+            id="FUT", investor_name="I", fund_name="F", fund_type="qof",
+            oz_version="oz2", tract_id="17031840100",
+            investment_type="real_estate", capital_gain_invested=500_000,
+            investment_date="2099-03-15", fmv_at_investment=500_000,
+        ))
+    return p
+
+
+def test_portfolio_refusal_states_the_real_reason():
+    with pytest.raises(OZCalculationError) as exc:
+        _late_oz1_portfolio().total_tax_benefits()
+    msg = str(exc.value)
+    assert ("OZ 1.0 does not apply to investments made after 2026-12-31; "
+            "model as oz2") in msg
+    assert "'LATE'" in msg
+    assert "no determinable holding period" not in msg
+
+
+def test_portfolio_refusal_names_both_reasons_when_mixed():
+    with pytest.raises(OZCalculationError) as exc:
+        _late_oz1_portfolio(with_future_oz2=True).total_tax_benefits()
+    msg = str(exc.value)
+    assert "OZ 1.0 does not apply to investments made after 2026-12-31" in msg
+    assert "1 of 3 investment(s) have no determinable holding period ('FUT')" in msg
+
+
+def test_summary_lists_post_2026_oz1_outside_oz1_investments(capsys):
+    _late_oz1_portfolio(with_future_oz2=True).summary()
+    out = capsys.readouterr().out
+    assert "  OZ 1.0 Investments:    $1.00MM\n" in out      # not $3.00MM
+    assert "Labelled oz1, N/A:     $2.00MM" in out
+    assert "OZ 1.0 NOT APPLICABLE (1 of 3)" in out
+    assert "NOT DETERMINABLE (1 of 3)" in out
+    na_section = out.split("OZ 1.0 NOT APPLICABLE (1 of 3)")[1]
+    nd_section = out.split("NOT DETERMINABLE (1 of 3)")[1].split(
+        "OZ 1.0 NOT APPLICABLE")[0]
+    assert "LATE" in na_section and "LATE" not in nd_section
+    assert "FUT" in nd_section
+    assert "See NOT DETERMINABLE and OZ 1.0 NOT APPLICABLE below." in out
 
 
 # ── Result object and the unchanged paths ────────────────────────────────────

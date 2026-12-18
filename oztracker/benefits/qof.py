@@ -6,7 +6,7 @@ from datetime import datetime
 
 from dateutil.relativedelta import relativedelta
 
-from oztracker.exceptions import OZCalculationError
+from oztracker.exceptions import OZCalculationError, OZ1NotApplicableError
 from oztracker.data.schema import (
     OZInvestment, QOFBenefits,
     OZ1_5YR_STEPUP_PCT, OZ1_7YR_STEPUP_PCT,
@@ -73,7 +73,8 @@ def calculate_benefits(
         QOFBenefits with full tax benefit breakdown
 
     Raises:
-        OZCalculationError: if an ``oz1`` investment is dated after 2026-12-31
+        OZ1NotApplicableError: (an OZCalculationError) if an ``oz1``
+            investment is dated after 2026-12-31
             (OZ 1.0 rules cannot apply to it — model it as ``oz2``).
         OZCalculationError: if the exit/valuation date precedes the investment
             date, so no holding period exists. Most often hit on a FUTURE-dated
@@ -97,7 +98,7 @@ def calculate_benefits(
     # Checked BEFORE the holding-period guard below on purpose: that guard tells
     # a future-dated investment to "Pass exit_date=...", which cannot help here.
     if investment.oz_version == "oz1" and inv_date > OZ1_INCLUSION_DATE:
-        raise OZCalculationError(
+        raise OZ1NotApplicableError(
             f"Cannot calculate benefits for investment {investment.id!r} "
             f"({investment.fund_name!r}): it is labelled oz_version='oz1' but "
             f"dated {inv_date:%Y-%m-%d}. OZ 1.0 rules apply only to amounts "

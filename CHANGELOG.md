@@ -38,13 +38,28 @@ deferred gain is included, which for OZ 1.0 is never later than 2026-12-31:
   after December 31, 2026". Notice 2026-40 §4.01(1) confirms the 2026-12-31
   inclusion for any investment "made on or before December 31, 2026".
 
-Per $1,000,000 of deferred gain at 23.8%:
+Per $1,000,000 of deferred gain at 23.8%, from a day-by-day run of the 0.2.0
+wheel and of 0.2.1 over 2026-12-01 to 2031-12-31. The dates are the same
+whether the exit date is passed explicitly or left to the today fallback.
+Dates not listed were already right in 0.2.0.
 
-| invested | exit / valuation date | 0.2.0 step-up | correct | 0.2.0 total benefit | correct |
+| invested | exit / valuation date | 0.2.0 step-up | 0.2.1 step-up | 0.2.0 total benefit | 0.2.1 total benefit |
 |---|---|---|---|---|---|
-| 2020-03-01 | 2027-03-15 or later | 15% | 10% | $45,815 | $34,510 |
-| 2022-03-01 | 2027-03-02 – 2029-03-01 | 10% | 0% | $34,510 | $11,507 |
-| 2022-03-01 | 2029-03-02 or later | 15% | 0% | $45,815 | $11,507 |
+| 2020-03-01 | 2027-03-02 or later | 15% | 10% | $45,815 | $34,510 |
+| 2022-03-01 | 2027-01-01 – 2027-03-01 | 0% | 0% | $11,514 – $11,898 | $11,507¹ |
+| 2022-03-01 | 2027-03-02 – 2029-02-28 | 10% | 0% | $34,510 | $11,507¹ |
+| 2022-03-01 | 2029-03-01 or later | 15% | 0% | $45,815 | $11,507¹ |
+
+¹ The cap alone would give $11,900 for the 2022 rows from 2027-03-02: no
+step-up, with the time-value factor still at 1.0 for the full period. The
+$11,507 also reflects the time-value input change below: the factor now uses
+the 1,766 days to 2026-12-31 (0.967). That factor is a heuristic, not a
+statutory figure. The 2027-01-01 – 2027-03-01 row comes only from that input
+change: there 0.2.0's factor kept growing past 2026-12-31.
+
+The message of commit db297ee gives the old, wrong date (2027-03-15) for the
+2020-03-01 investment. The dates above are the corrected ones. History was
+not rewritten.
 
 **Since when.** Since 0.1.0. The step-up was never capped.
 
@@ -54,12 +69,15 @@ after 2026-12-31:
 - **Already wrong before 2027:** an exit date set by argument or on
   `investment.exit_date` after 2026-12-31.
 - **Goes wrong from 2027-01-01:** the today fallback (no exit date anywhere),
-  for any result that crosses a 5th or 7th anniversary after 2026-12-31.
+  for an investment made after 2019-12-31. 0.2.0 overstated the step-up from
+  its 5th or 7th anniversary. For one made after 2021-12-31, it also
+  overstated the time-value figure from 2027-01-01.
 
-The inflated result needs an investment made on or before 2021-12-31 (for the
-5-year step-up) or 2019-12-31 (for the 7-year step-up) whose anniversary falls
-after 2026-12-31. It also needs any investment made 2022-01-01 or later that is
-measured 5+ years out.
+An inflated step-up needs a 5th or 7th anniversary that falls after
+2026-12-31 and on or before the exit date. So it hits investments made after
+2021-12-31 (the 5-year step-up) or after 2019-12-31 (the extra 5%). An inflated
+time-value figure, with no step-up change, hits any investment made after
+2021-12-31 and measured past 2026-12-31.
 
 **Also corrected.** These were wrong the same way.
 
@@ -92,6 +110,29 @@ measured 5+ years out.
 - OZ 1.0 results whose exit is on or before 2026-12-31 were already right,
   except at the exact-anniversary boundary described above.
 
+### Changed
+
+- **`compare_scenarios()["oz1_benefit"]` can now be `None`**, for an
+  investment dated after 2026-12-31 (see above). Callers that compare it
+  numerically, for example `r["oz1_benefit"] > r["oz2_benefit"]`, will get a
+  `TypeError`. Check `r["oz1_unavailable_reason"]` first.
+- **The post-2026 `oz1` refusal is an `OZ1NotApplicableError`**, a new
+  subclass of `OZCalculationError`, so existing `except OZCalculationError`
+  clauses still catch it.
+- **`OZPortfolio.total_tax_benefits()` states the real reason** when it refuses
+  because of such an investment: "OZ 1.0 does not apply to investments made
+  after 2026-12-31; model as oz2", not "no determinable holding period". When
+  the only reason is a missing holding period, the 0.2.0 wording is unchanged.
+- **`OZPortfolio.summary()` lists such an investment outside "OZ 1.0
+  Investments"**:
+  - That line now excludes it.
+  - A "Labelled oz1, N/A" line shows its amount.
+  - It is listed in its own "OZ 1.0 NOT APPLICABLE" section, not under "NOT
+    DETERMINABLE".
+
+  `undeterminable_benefits()` still returns it, with the new reason, and
+  `oz1_invested` still counts it.
+
 ### Added
 
 - `QOFBenefits.stepup_measured_to`: for OZ 1.0, the date the step-up was
@@ -102,16 +143,20 @@ measured 5+ years out.
 - `python-dateutil>=2.8.1` is now a declared dependency, used for anniversary
   arithmetic. pandas already required it.
 - `tests/test_oz1_inclusion_cap.py` covers:
-  - the frozen-clock recon grid at 17 dates, 2026-12-18 to 2030-12-31
+  - the frozen-clock recon grid at 18 dates, 2026-12-18 to 2030-12-31
+  - the 2022-03-01 total before 0.2.0's step-up flip (2027-01-01, 2027-03-01)
   - a time-travel test to 2027-01-02
   - exits on both sides of 2026-12-31
   - anniversary boundaries
   - an oz1 investment dated exactly 2026-12-31, which is still allowed
   - an uncapped 10-year exclusion
+  - the portfolio refusal wording and the `summary()` split for post-2026
+    `oz1` investments
   - OZ 2.0 golden figures
 
-  53 of its 67 tests fail against 0.2.0. Every one of 9 targeted mutants of
-  the fix is caught.
+  61 of its 75 tests fail against the 0.2.0 wheel. For that run only,
+  `OZ1NotApplicableError` was aliased to `OZCalculationError`, because 0.2.0
+  does not define it. Every one of 13 targeted mutants of the fix is caught.
 
 ### Documentation
 
@@ -125,6 +170,19 @@ measured 5+ years out.
   on 2026-08-02.
 
 ### Known issues, unchanged in 0.2.1
+
+- **Partial sales and non-sale inclusion events cannot be represented.** The
+  API takes a single `exit_date` for the whole investment. Inclusion can come
+  from a sale of part of the investment (Treas. Reg. §1.1400Z2(b)-1(f)(3),
+  Example 3). It can also come from events other than a sale, such as some
+  distributions, gifts and some §355 transactions (§1.1400Z2(b)-1(c)). Notice
+  2026-40 §4.01(1) ties the inclusion to an inclusion event with respect to
+  the qualifying investment "(or portion thereof)".
+- **Mixed date conventions.** The step-up uses calendar anniversaries, but the
+  time-value factor still uses `days / 365.25`. On $1,000,000 invested
+  2021-12-31, the result gets the full 10% step-up and $34,509 total. The
+  factor sees 1,826 days = 4.9993 "years", so the total is $1 short of the
+  $34,510 at five full years.
 
 - **OZ 2.0 is not checked against its own date window.** An `oz2` investment
   dated before 2027 still gets OZ 2.0 rules.
