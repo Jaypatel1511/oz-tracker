@@ -56,7 +56,7 @@ def calculate_benefits(
     - OZ 1.0: deferral through 12/31/2026, 5/7-year step-ups, 10-year exclusion.
       The step-up is measured to inclusion — the earlier of exit and
       2026-12-31 — in calendar anniversaries, and the date used is returned as
-      ``QOFBenefits.inclusion_date``. The 10-year exclusion uses the full
+      ``QOFBenefits.stepup_measured_to``. The 10-year exclusion uses the full
       holding period through exit.
     - OZ 2.0: rolling 5-year deferral, 10% step-up (30% rural), 10-year exclusion
     - Rural QORF: enhanced 30% step-up benefit
@@ -243,7 +243,7 @@ def calculate_benefits(
         total_tax_benefit=round(total_benefit, 0),
         effective_tax_rate=round(effective_rate, 4),
         tax_rate_assumed=tax_rate,
-        inclusion_date=(f"{inclusion_dt:%Y-%m-%d}" if inclusion_dt else None),
+        stepup_measured_to=(f"{inclusion_dt:%Y-%m-%d}" if inclusion_dt else None),
     )
 
 

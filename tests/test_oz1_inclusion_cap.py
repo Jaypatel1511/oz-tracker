@@ -99,7 +99,7 @@ def test_time_travel_to_2027_01_02(freeze_today):
     freeze_today(2027, 1, 2)
     b = calculate_benefits(_oz1("2020-03-01"))
     assert b.stepup_pct == pytest.approx(0.10)
-    assert b.inclusion_date == "2026-12-31"
+    assert b.stepup_measured_to == "2026-12-31"
     # holding_years stays the FULL period (it is what the 10-year test uses);
     # only the step-up is measured to inclusion.
     assert b.holding_years == pytest.approx(6.84, abs=0.01)
@@ -130,14 +130,14 @@ def test_time_travel_to_2027_01_02(freeze_today):
 def test_explicit_exit_both_sides_of_cap(inv_date, exit_date, pct, inclusion):
     b = calculate_benefits(_oz1(inv_date), exit_date=exit_date)
     assert b.stepup_pct == pytest.approx(pct)
-    assert b.inclusion_date == inclusion
+    assert b.stepup_measured_to == inclusion
 
 
 def test_recorded_exit_field_is_capped_too():
     """The field leg of exit resolution goes through the same cap."""
     b = calculate_benefits(_oz1("2022-03-01", exit_date="2032-03-01"))
     assert b.stepup_pct == 0.0
-    assert b.inclusion_date == "2026-12-31"
+    assert b.stepup_measured_to == "2026-12-31"
 
 
 # ── The 10-year exclusion is NOT capped ──────────────────────────────────────
@@ -148,7 +148,7 @@ def test_10yr_exclusion_uses_full_holding_period():
     b = calculate_benefits(_oz1("2019-06-01", fmv=1_600_000),
                            exit_date="2031-06-01")
     assert b.stepup_pct == pytest.approx(0.15)
-    assert b.inclusion_date == "2026-12-31"
+    assert b.stepup_measured_to == "2026-12-31"
     assert b.holding_years == pytest.approx(12.0, abs=0.01)
     assert b.excluded_appreciation == 600_000
 
@@ -159,7 +159,7 @@ def test_10yr_exclusion_after_late_2026_investment():
     b = calculate_benefits(_oz1("2026-11-15", fmv=1_250_000),
                            exit_date="2037-06-01")
     assert b.stepup_pct == 0.0
-    assert b.inclusion_date == "2026-12-31"
+    assert b.stepup_measured_to == "2026-12-31"
     assert b.excluded_appreciation == 250_000
 
 
@@ -206,7 +206,21 @@ def test_oz1_dated_after_2026_without_exit_names_the_real_problem(freeze_today):
 def test_oz1_dated_on_2026_12_31_is_allowed():
     b = calculate_benefits(_oz1("2026-12-31"), exit_date="2027-06-01")
     assert b.stepup_pct == 0.0
-    assert b.inclusion_date == "2026-12-31"
+    assert b.stepup_measured_to == "2026-12-31"
+
+
+def test_oz1_dated_on_2026_12_31_is_allowed_on_the_today_fallback(freeze_today):
+    freeze_today(2027, 1, 2)
+    b = calculate_benefits(_oz1("2026-12-31"))
+    assert b.stepup_pct == 0.0
+    assert b.stepup_measured_to == "2026-12-31"
+
+
+def test_compare_scenarios_on_2026_12_31_still_computes_oz1():
+    r = compare_scenarios(capital_gain=500_000, investment_date="2026-12-31",
+                          current_fmv=700_000, exit_date="2037-01-01")
+    assert r["oz1_details"] is not None
+    assert r["oz1_unavailable_reason"] is None
 
 
 def test_portfolio_lists_post_2026_oz1_as_undeterminable():
@@ -218,7 +232,7 @@ def test_portfolio_lists_post_2026_oz1_as_undeterminable():
 
 # ── Result object and the unchanged paths ────────────────────────────────────
 
-def test_oz2_result_has_no_inclusion_date():
+def test_oz2_result_has_no_stepup_measured_to():
     inv = OZInvestment(
         id="X", investor_name="I", fund_name="F", fund_type="qof",
         oz_version="oz2", tract_id="17031840100",
@@ -226,13 +240,23 @@ def test_oz2_result_has_no_inclusion_date():
         investment_date="2099-03-15", fmv_at_investment=500_000,
     )
     b = calculate_benefits(inv, exit_date="2104-09-15")
-    assert b.inclusion_date is None
+    assert b.stepup_measured_to is None
 
 
-def test_summary_prints_inclusion_date(capsys):
+def test_summary_prints_stepup_measured_to(capsys):
     calculate_benefits(_oz1("2020-03-01"), exit_date="2030-06-01").summary()
     out = capsys.readouterr().out
-    assert "2026-12-31" in out
+    assert "Step-Up Measured To:   2026-12-31" in out
+    assert "Included" not in out
+
+
+def test_stepup_measured_to_is_today_before_year_end(freeze_today):
+    """Why the field is not called an inclusion date: before 2027, with no
+    exit date, the step-up is measured to today — a valuation date."""
+    freeze_today(2026, 12, 18)
+    b = calculate_benefits(_oz1("2020-03-01"))
+    assert b.stepup_measured_to == "2026-12-18"
+    assert not hasattr(b, "inclusion_date")
 
 
 def test_compare_scenarios_post_2026_has_no_oz1_figure(capsys):

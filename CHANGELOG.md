@@ -94,9 +94,11 @@ measured 5+ years out.
 
 ### Added
 
-- `QOFBenefits.inclusion_date`: for OZ 1.0, the date the step-up was measured
-  to (the earlier of exit and 2026-12-31). It is `None` for OZ 2.0.
-  `summary()` prints it.
+- `QOFBenefits.stepup_measured_to`: for OZ 1.0, the date the step-up was
+  measured to (the earlier of the resolved exit date and 2026-12-31). It is
+  `None` for OZ 2.0. `summary()` prints it as "Step-Up Measured To". It is
+  not called an inclusion date on purpose: before 2027, with no exit date, it
+  is today, which is a valuation date and not the statutory inclusion date.
 - `python-dateutil>=2.8.1` is now a declared dependency, used for anniversary
   arithmetic. pandas already required it.
 - `tests/test_oz1_inclusion_cap.py` covers:
@@ -104,10 +106,11 @@ measured 5+ years out.
   - a time-travel test to 2027-01-02
   - exits on both sides of 2026-12-31
   - anniversary boundaries
+  - an oz1 investment dated exactly 2026-12-31, which is still allowed
   - an uncapped 10-year exclusion
   - OZ 2.0 golden figures
 
-  50 of its 64 tests fail against 0.2.0. Every one of 8 targeted mutants of
+  53 of its 67 tests fail against 0.2.0. Every one of 9 targeted mutants of
   the fix is caught.
 
 ### Documentation
