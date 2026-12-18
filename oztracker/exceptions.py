@@ -17,6 +17,7 @@ collapsed into a fabricated answer.
     ├─ OZDownloadError    # 404 / 403 / DNS / timeout / connection
     ├─ OZParseError       # corrupt bytes, HTML error page, missing tract column
     └─ OZCalculationError # the question asked has no determinable answer
+       └─ OZ1NotApplicableError  # oz1 investment dated after 2026-12-31 (0.2.1)
 
 Downstream code can catch at either level: ``except OZTrackerError`` for
 anything raised BY THIS PACKAGE'S OWN raise sites, or a specific leaf.
@@ -110,9 +111,24 @@ class OZCalculationError(OZTrackerError):
     up. So it raises, and the message says which date to supply."""
 
 
+
+
+class OZ1NotApplicableError(OZCalculationError):
+    """An ``oz_version="oz1"`` investment is dated after 2026-12-31 (added
+    0.2.1).
+
+    OZ 1.0 rules apply only to amounts invested on or before 2026-12-31;
+    later investments are governed by the OBBBA rules (Notice 2026-40 §4.02).
+    This is not a missing input: no exit date makes the question answerable.
+    It subclasses OZCalculationError so existing ``except`` clauses still
+    catch it, and so ``OZPortfolio`` can report the real reason instead of
+    "no determinable holding period".
+    """
+
 __all__ = [
     "OZTrackerError",
     "OZDownloadError",
     "OZParseError",
     "OZCalculationError",
+    "OZ1NotApplicableError",
 ]

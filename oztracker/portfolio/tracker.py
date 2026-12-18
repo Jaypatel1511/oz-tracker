@@ -7,7 +7,7 @@ import pandas as pd
 
 from oztracker.data.schema import OZInvestment, FUND_TYPES, OZ_VERSIONS
 from oztracker.benefits.qof import calculate_benefits
-from oztracker.exceptions import OZCalculationError
+from oztracker.exceptions import OZCalculationError, OZ1NotApplicableError
 
 
 class OZPortfolio:
@@ -83,17 +83,27 @@ class OZPortfolio:
         by catching it, rather than duplicating the date logic here where the
         two could drift apart.
         """
-        computed, undeterminable = [], []
+        computed, failed = self._partition_with_errors(tax_rate)
+        return computed, [(inv, str(e)) for inv, e in failed]
+
+    def _partition_with_errors(self, tax_rate: float = 0.238) -> tuple:
+        """As ``_partition_benefits``, but keeps the exception objects, so
+        callers can tell an ``oz1`` investment dated after 2026-12-31
+        (``OZ1NotApplicableError``: OZ 1.0 does not apply) from one with no
+        holding period (a missing input)."""
+        computed, failed = [], []
         for inv in self._investments:
             try:
                 computed.append((inv, calculate_benefits(inv, tax_rate=tax_rate)))
             except OZCalculationError as e:
-                undeterminable.append((inv, str(e)))
-        return computed, undeterminable
+                failed.append((inv, e))
+        return computed, failed
 
     def undeterminable_benefits(self, tax_rate: float = 0.238) -> list:
         """Return [(investment, reason)] for members whose benefit cannot be
-        computed — e.g. a future-dated investment with no exit_date.
+        computed — e.g. a future-dated investment with no exit_date, or (since
+        0.2.1) an ``oz1`` investment dated after 2026-12-31, to which OZ 1.0
+        does not apply. The reason string says which.
 
         Lets a caller check coverage without catching exceptions, and is what
         ``summary()`` uses to report exclusions by name instead of dropping
@@ -126,15 +136,34 @@ class OZPortfolio:
         refusal above means. ``summary()`` agrees, printing the ordinary
         ``Total Tax Benefit: $0.00MM``.
         """
-        computed, undeterminable = self._partition_benefits(tax_rate)
-        if undeterminable:
-            ids = ", ".join(repr(inv.id) for inv, _ in undeterminable)
+        computed, failed = self._partition_with_errors(tax_rate)
+        if failed:
+            n = len(self._investments)
+            not_oz1 = [inv for inv, e in failed
+                       if isinstance(e, OZ1NotApplicableError)]
+            no_period = [inv for inv, e in failed
+                         if not isinstance(e, OZ1NotApplicableError)]
+            ids = lambda invs: ", ".join(repr(inv.id) for inv in invs)
+            # The no-holding-period wording is kept verbatim from 0.2.0 when it
+            # is the only reason. An oz1 investment dated after 2026-12-31 is a
+            # different refusal: no exit date would make it answerable.
+            reasons = []
+            if not_oz1:
+                reasons.append(
+                    f"{len(not_oz1)} of {n} investment(s) are labelled oz1 but "
+                    f"dated after 2026-12-31 ({ids(not_oz1)}): OZ 1.0 does not "
+                    f"apply to investments made after 2026-12-31; model as oz2"
+                )
+            if no_period:
+                reasons.append(
+                    f"{len(no_period)} of {n} investment(s) have no "
+                    f"determinable holding period ({ids(no_period)})"
+                )
             raise OZCalculationError(
                 f"Cannot total tax benefits for portfolio {self.name!r}: "
-                f"{len(undeterminable)} of {len(self._investments)} "
-                f"investment(s) have no determinable holding period ({ids}). "
+                f"{'; '.join(reasons)}. "
                 f"Refusing to return a subtotal that would read as a complete "
-                f"total. First reason: {undeterminable[0][1]}"
+                f"total. First reason: {failed[0][1]}"
             )
         # float() so the empty case returns 0.0 and not sum()'s int 0 — the
         # annotation says float, and bd47b1f's accumulator started at 0.0.
@@ -146,24 +175,41 @@ class OZPortfolio:
         print(f"\nPORTFOLIO OVERVIEW")
         print(f"  Total Investments:     {self.count()}")
         print(f"  Total Capital Gains:   ${self.total_invested/1e6:.2f}MM")
-        print(f"  OZ 1.0 Investments:    ${self.oz1_invested/1e6:.2f}MM")
+        computed, failed = self._partition_with_errors(tax_rate)
+        # An oz1 investment dated after 2026-12-31 is not an OZ 1.0 investment
+        # (Notice 2026-40 §4.02), so it is listed outside the OZ 1.0 line.
+        not_oz1 = [inv for inv, e in failed
+                   if isinstance(e, OZ1NotApplicableError)]
+        undeterminable = [(inv, str(e)) for inv, e in failed
+                          if not isinstance(e, OZ1NotApplicableError)]
+        not_oz1_gain = sum(i.capital_gain_invested for i in not_oz1)
+        print(f"  OZ 1.0 Investments:    "
+              f"${(self.oz1_invested - not_oz1_gain)/1e6:.2f}MM")
+        if not_oz1:
+            print(f"  Labelled oz1, N/A:     ${not_oz1_gain/1e6:.2f}MM "
+                  f"(dated after 2026-12-31; see OZ 1.0 NOT APPLICABLE)")
         print(f"  OZ 2.0 Investments:    ${self.oz2_invested/1e6:.2f}MM")
         print(f"  Rural QORF:            ${self.rural_invested/1e6:.2f}MM")
 
         # Unlike total_tax_benefits(), a printed report CAN carry the caveat —
         # so summary() states coverage rather than refusing. What it must never
         # do is print a bare "Total Tax Benefit" that quietly omits members.
-        computed, undeterminable = self._partition_benefits(tax_rate)
         covered_gain = sum(i.capital_gain_invested for i, _ in computed)
         total_benefit = sum(b.total_tax_benefit for _, b in computed)
 
         print(f"\nTAX BENEFITS (est. @ {tax_rate*100:.1f}% cap gains rate)")
-        if undeterminable:
+        if failed:
             print(f"  ⚠ PARTIAL — covers {len(computed)} of "
                   f"{len(self._investments)} investments "
                   f"(${covered_gain/1e6:.2f}MM of "
                   f"${self.total_invested/1e6:.2f}MM in capital gains).")
-            print(f"    This is NOT a portfolio total. See NOT DETERMINABLE below.")
+            see = " and ".join(
+                name for name, present in (
+                    ("NOT DETERMINABLE", undeterminable),
+                    ("OZ 1.0 NOT APPLICABLE", not_oz1),
+                ) if present
+            )
+            print(f"    This is NOT a portfolio total. See {see} below.")
         # Branch on what is EXCLUDED, not on what was computed. An empty
         # portfolio computes nothing, but nothing is excluded either: its
         # benefit is a genuine 0.0 — the sum of no benefits — and not a
@@ -177,7 +223,7 @@ class OZPortfolio:
         # is a compatibility surface: it is what bd47b1f printed and what the
         # README quotes. Building it from a padded label silently drifted by
         # one space on the percentage line.
-        if not undeterminable:
+        if not failed:
             print(f"  Total Tax Benefit:     ${total_benefit/1e6:.2f}MM")
             if covered_gain > 0:
                 print(f"  Benefit as % of Gain:  "
@@ -206,6 +252,19 @@ class OZPortfolio:
                 print(f"    • {inv.id} ({inv.fund_name}): "
                       f"${inv.capital_gain_invested/1e6:.2f}MM")
                 print(f"      {reason}")
+
+        if not_oz1:
+            print(f"\nOZ 1.0 NOT APPLICABLE ({len(not_oz1)} of "
+                  f"{len(self._investments)})")
+            print(f"  These investments are EXCLUDED from the figure above. "
+                  f"They are labelled oz1")
+            print(f"  but OZ 1.0 does not apply to investments made after "
+                  f"2026-12-31")
+            print(f"  (Notice 2026-40 §4.02). Model them as oz2.")
+            for inv in not_oz1:
+                print(f"    • {inv.id} ({inv.fund_name}): "
+                      f"${inv.capital_gain_invested/1e6:.2f}MM, "
+                      f"invested {inv.investment_date}")
 
         states = set(i.state for i in self._investments if i.state)
         if states:

@@ -9,7 +9,7 @@ confident, wrong ``False`` for 99.91% of real designated tracts.
 
 Restoration is deferred for a DIFFERENT reason per checker (see the README):
 OZ 1.0 is blocked on the census-tract vintage question (a 2010-basis
-designation list vs. current-vintage caller GEOIDs), pending nmtc-mapper 0.5.0.
+designation list vs. current-vintage caller GEOIDs), to be resolved in nmtc-mapper.
 OZ 2.0 is NOT blocked on vintage — Rev. Proc. 2026-14 §3.01(1) derives the
 eligible list from the 2020-2024 ACS 5-Year and 2020 DECIA data sets, i.e.
 2020-basis, and its Appendix is live (verified 2026-08-02: HTTP 200, 25,332

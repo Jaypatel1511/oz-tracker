@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oz-tracker"
-version = "0.2.0"
-description = "Opportunity Zone tracker — QOF tax-benefit and portfolio modeling. NOTE: OZ tract lookup is NON-FUNCTIONAL in 0.2.0; both upstream data sources return 404, and this version raises a typed error rather than returning fabricated results. See README."
+version = "0.2.1"
+description = "Opportunity Zone tracker — QOF tax-benefit and portfolio modeling. NOTE: OZ tract lookup is NON-FUNCTIONAL in 0.2.x; both upstream data sources return 404, and this version raises a typed error rather than returning fabricated results. See README."
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
@@ -15,6 +15,7 @@ dependencies = [
     "numpy>=1.21.0",
     "requests>=2.27.0",
     "openpyxl>=3.0.0",
+    "python-dateutil>=2.8.1",
 ]
 
 # Development Status is "3 - Alpha" deliberately, and it is the honest rung.

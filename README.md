@@ -46,21 +46,22 @@ checker*. 0.2.0 restores neither.
 - **OZ 1.0 is blocked on the census-tract vintage question.** The Notice
   2018-48 list is 2018 designations on **2010** tract boundaries, callers hold
   current-vintage GEOIDs, and the API gives them no way to declare which
-  vintage they mean. `nmtc-mapper` 0.5.0 is resolving that question; a second,
+  vintage they mean. `nmtc-mapper` is where that question gets resolved; a second,
   independent OZ implementation here would re-arm the same trap and create two
   OZ code paths to keep in sync forever. OZ 1.0 gets solved once, elsewhere.
 
-- **OZ 2.0 is *not* blocked on vintage.** Rev. Proc. 2026-14 §3.01(1) states
-  the eligible list is derived from the 2020–2024 ACS 5-Year and 2020 DECIA
-  data sets — unambiguously **2020-basis**, the same vintage as a current
-  GEOID, so the OZ 1.0 vintage problem simply does not arise. Its Appendix is
-  live and machine-readable (verified 2026-08-02 at
+- **OZ 2.0 is *mostly* clear of the vintage problem.** Rev. Proc. 2026-14
+  §3.01(1) derives the eligible list from the 2020–2024 ACS 5-Year and 2020
+  DECIA data sets. **Except Connecticut:** Notice 2026-67 keys CT tracts on
+  planning regions (`09110`–`09190`), while 2020-vintage GEOIDs use the legacy
+  counties (`09001`–`09015`). So a 2020 CT GEOID matches nothing on the designation list.
+  The Rev. Proc. Appendix is live and machine-readable (verified 2026-08-02 at
   `irs.gov/pub/irs-drop/rp-26-14-appendix.xlsx`: HTTP 200, 25,332 rows,
   columns `State` / `County` / `Census Tract Number` / `Rural Status`, of which
   8,334 are flagged Rural — matching the counts stated in §3.01(1)).
   **OZ 2.0 restoration is deferred purely on scope**: 0.2.0 is a fail-loud
-  release and adds no data paths. There is no unresolved data question behind
-  it.
+  release and adds no data paths. Its one open data question is the
+  Connecticut keying above.
 
   Known source for a future cycle, recorded so the next pass does not have to
   rediscover it: that Appendix — not the dead `home.treasury.gov` URL in
@@ -278,7 +279,8 @@ both OZ 1.0 and OZ 2.0 mechanics — until now.
     benefits = calculate_benefits(inv, exit_date="2037-03-15")
     benefits.summary()
 
-    # Compare all scenarios
+    # Compare all scenarios. For a 2027 investment date the OZ 1.0 line prints
+    # "not available": OZ 1.0 covers only amounts invested by 2026-12-31.
     compare_scenarios(
         capital_gain=500_000,
         investment_date="2027-01-01",
@@ -303,7 +305,7 @@ both OZ 1.0 and OZ 2.0 mechanics — until now.
 - Stricter eligibility — MFI threshold tightened from 80% to 70% of AMI
 - Contiguous tract rule eliminated — fewer eligible tracts in 2027
 - Rural QORF enhanced benefits — 30% basis step-up vs 10% standard
-- Rolling 5-year deferral — no more 2026 deadline
+- Rolling 5-year deferral — no 2026 deadline for amounts invested after 2026-12-31 (earlier investments keep it)
 - New reporting requirements — annual IRS Form 8996 disclosures
 
 ---
@@ -327,7 +329,8 @@ OZ 2.0 (2027 designations):
 
 ## Tax Benefits Modeled
 
-- OZ 1.0: deferral through 12/31/2026, 5-year 10% step-up, 7-year 15% step-up
+- OZ 1.0: deferral through 12/31/2026, 5-year 10% step-up, 7-year 15% step-up — measured at
+  inclusion (the earlier of exit and 2026-12-31), so only investments made by 2021-12-31 / 2019-12-31 earn them
 - OZ 2.0: rolling 5-year deferral, 5-year 10% step-up
 - Rural QORF: 5-year 30% step-up (triple standard benefit)
 - 10-year exclusion: post-investment appreciation excluded from tax
