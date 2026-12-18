@@ -62,8 +62,8 @@ class OZ1Checker:
         against a 2010-basis list produces a miss that is indistinguishable
         from a genuine non-designation, so a bare ``False`` would be the same
         fabricated negative that made 0.1.0 wrong for 99.91% of designated
-        tracts. Until the vintage question is resolved (pending the
-        nmtc-mapper 0.5.0 decision), the asymmetry is explicit:
+        tracts. Until the vintage question is resolved (to be
+        resolved in nmtc-mapper), the asymmetry is explicit:
 
             **a True is a fact; the absence of True is "not confirmed",
             NOT "not designated".**

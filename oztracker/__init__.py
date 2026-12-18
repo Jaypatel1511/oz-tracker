@@ -14,7 +14,7 @@ from oztracker.exceptions import (
     OZTrackerError, OZDownloadError, OZParseError, OZCalculationError,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = [
     "OZTract", "OZInvestment", "QOFBenefits",
     "OZ1Checker", "OZ2Checker",

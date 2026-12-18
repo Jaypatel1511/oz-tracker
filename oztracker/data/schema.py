@@ -171,6 +171,10 @@ class QOFBenefits:
     total_tax_benefit: float
     effective_tax_rate: float
     tax_rate_assumed: float = 0.238    # 23.8% (20% cap gains + 3.8% NIIT)
+    # OZ 1.0 only (None for OZ 2.0): the date the deferred gain is included —
+    # the earlier of exit and 2026-12-31. The step-up is measured to this date,
+    # which is why it stops growing after 2026 (added 0.2.1).
+    inclusion_date: Optional[str] = None
 
     def summary(self) -> None:
         print(f"\nQOF Tax Benefit Summary — {self.investment.fund_name}")
@@ -183,6 +187,8 @@ class QOFBenefits:
         print(f"  Holding Period:        {self.holding_years:.1f} years")
         print(f"\n  Deferred Gain:         ${self.deferred_gain:,.0f}")
         print(f"  Step-Up Amount:        ${self.stepup_amount:,.0f} ({self.stepup_pct*100:.0f}%)")
+        if self.inclusion_date:
+            print(f"  Gain Included On:      {self.inclusion_date} (step-up measured to here)")
         print(f"  Deferred Tax Savings:  ${self.deferred_tax_savings:,.0f}")
         print(f"  Excluded Appreciation: ${self.excluded_appreciation:,.0f}")
         print(f"  ── Total Tax Benefit:  ${self.total_tax_benefit:,.0f}")

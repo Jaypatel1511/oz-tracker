@@ -12,10 +12,131 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.2.0] — unreleased
+## [0.2.1] — unreleased
 
-Prepared but **not published**. Version 0.2.0 is set in `pyproject.toml` and
-`setup.py`; no tag has been pushed and no artifact uploaded.
+A correction release for the OZ 1.0 basis step-up. The tract lookup stays
+non-functional and keeps failing loudly. Data URLs and data paths are unchanged.
+
+### Correction
+
+**What was overstated.** `calculate_benefits()` returned too large an OZ 1.0
+basis step-up (`stepup_pct`, `stepup_amount`). The error flowed into
+`deferred_tax_savings`, `total_tax_benefit` and `effective_tax_rate`, and from
+there into `compare_scenarios()` and the `OZPortfolio` totals and summary.
+The calculator measured the 5-year (10%) and 7-year (+5%) step-ups to the exit
+date, or to today when there was no exit date. The law measures them when the
+deferred gain is included, which for OZ 1.0 is never later than 2026-12-31:
+
+- Prior §1400Z-2(b)(1): gain "shall be included in income in the taxable year
+  which includes the earlier of— (A) the date on which such investment is sold
+  or exchanged, or (B) December 31, 2026."
+- Treas. Reg. §1.1400Z2(b)-1(g)(2): the step-ups are limited to a percentage
+  "of the remaining deferred gain ... as of the dates on which basis is
+  increased". After the 2026-12-31 inclusion, that remaining deferred gain is
+  zero.
+- OBBBA §70421(c)(5)(A) applies the new rules only to "amounts invested ...
+  after December 31, 2026". Notice 2026-40 §4.01(1) confirms the 2026-12-31
+  inclusion for any investment "made on or before December 31, 2026".
+
+Per $1,000,000 of deferred gain at 23.8%:
+
+| invested | exit / valuation date | 0.2.0 step-up | correct | 0.2.0 total benefit | correct |
+|---|---|---|---|---|---|
+| 2020-03-01 | 2027-03-15 or later | 15% | 10% | $45,815 | $34,510 |
+| 2022-03-01 | 2027-03-02 – 2029-03-01 | 10% | 0% | $34,510 | $11,507 |
+| 2022-03-01 | 2029-03-02 or later | 15% | 0% | $45,815 | $11,507 |
+
+**Since when.** Since 0.1.0. The step-up was never capped.
+
+**For whom.** Every `oz_version="oz1"` result whose resolved exit date falls
+after 2026-12-31:
+
+- **Already wrong before 2027:** an exit date set by argument or on
+  `investment.exit_date` after 2026-12-31.
+- **Goes wrong from 2027-01-01:** the today fallback (no exit date anywhere),
+  for any result that crosses a 5th or 7th anniversary after 2026-12-31.
+
+The inflated result needs an investment made on or before 2021-12-31 (for the
+5-year step-up) or 2019-12-31 (for the 7-year step-up) whose anniversary falls
+after 2026-12-31. It also needs any investment made 2022-01-01 or later that is
+measured 5+ years out.
+
+**Also corrected.** These were wrong the same way.
+
+- **OZ 1.0 investments dated after 2026-12-31 were computed.** They now raise
+  `OZCalculationError`, because OZ 1.0 rules cannot apply to them (Notice
+  2026-40 §4.02 sends them to the OBBBA rules), and the message says to model
+  them as `oz2`. `compare_scenarios()` built exactly such an investment for
+  any 2027+ date. The README and test example (2027-01-01) and the demo
+  notebook got an OZ 1.0 benefit of **$141,015** on $1M that could not exist.
+  For a 2027+ date, `compare_scenarios()` now returns `oz1_benefit=None`,
+  `oz1_details=None` and an `oz1_unavailable_reason`, and prints
+  "not available". The new key is `None` when OZ 1.0 is computed.
+- **"Held for at least 5 / 7 years" now uses calendar anniversaries**, not
+  `days / 365.25`. 2021-12-31 to 2026-12-31 is 1826 days = 4.9993 "years", so
+  0.2.0 denied the 10% step-up to an investment made on the last day that
+  qualifies for it. Investments dated Feb 29 reach their anniversary on Feb 28.
+- **The time-value heuristic** (`min(years, 5) / 5`, an invented factor, not
+  a statutory one) now uses the period to inclusion for OZ 1.0, because
+  deferral ends there. The factor itself is unchanged.
+
+**What is not affected:**
+
+- The **10-year exclusion** still uses the full holding period through exit.
+  Under Notice 2026-40 §4.01(3) the §1400Z-2(c) election survives the 2026
+  inclusion. `holding_years` still reports the full period.
+- **OZ 2.0 and rural QORF** calculations: byte-identical figures, pinned by
+  golden tests against the 0.2.0 wheel.
+- The **tract lookup and eligibility paths** (`OZ1Checker`, `OZ2Checker`,
+  loaders, threshold functions): no code change.
+- OZ 1.0 results whose exit is on or before 2026-12-31 were already right,
+  except at the exact-anniversary boundary described above.
+
+### Added
+
+- `QOFBenefits.inclusion_date`: for OZ 1.0, the date the step-up was measured
+  to (the earlier of exit and 2026-12-31). It is `None` for OZ 2.0.
+  `summary()` prints it.
+- `python-dateutil>=2.8.1` is now a declared dependency, used for anniversary
+  arithmetic. pandas already required it.
+- `tests/test_oz1_inclusion_cap.py` covers:
+  - the frozen-clock recon grid at 17 dates, 2026-12-18 to 2030-12-31
+  - a time-travel test to 2027-01-02
+  - exits on both sides of 2026-12-31
+  - anniversary boundaries
+  - an uncapped 10-year exclusion
+  - OZ 2.0 golden figures
+
+  50 of its 64 tests fail against 0.2.0. Every one of 8 targeted mutants of
+  the fix is caught.
+
+### Documentation
+
+- README: the OZ 1.0 step-up line now says when the step-up is measured. The
+  "no more 2026 deadline" line is scoped to amounts invested after 2026-12-31.
+- README: "OZ 2.0 is *not* blocked on vintage" was wrong for Connecticut.
+  Notice 2026-67 keys CT on planning regions 09110–09190, and 2020-vintage
+  GEOIDs use counties 09001–09015.
+- README, `loader.py`, `oz1.py`: dropped "pending nmtc-mapper 0.5.0".
+- This file: the 0.2.0 heading said "unreleased"; 0.2.0 was published to PyPI
+  on 2026-08-02.
+
+### Known issues, unchanged in 0.2.1
+
+- **OZ 2.0 is not checked against its own date window.** An `oz2` investment
+  dated before 2027 still gets OZ 2.0 rules.
+- **The OZ 1.0 amount includible ignores the FMV limit.** Prior
+  §1400Z-2(b)(2)(A) includes "the lesser of" the deferred gain or FMV at
+  inclusion; the calculator always uses the deferred gain.
+- **The 10-year exclusion still uses `days / 365.25 >= 10`.** An exact 10th
+  anniversary spanning only two leap days (3652 days) misses it. The exclusion
+  also has no 2047 horizon: §1.1400Z2(c)-1(c) protects the election only for
+  dispositions before 2048-01-01.
+
+## [0.2.0] — 2026-08-02
+
+Published to PyPI on 2026-08-02. This entry was written before publication,
+and its heading said "unreleased" until 0.2.1.
 
 A "fail loud" release. The theme is a single rule applied in both directions:
 **never present a figure the inputs do not support, and never claim the inputs
