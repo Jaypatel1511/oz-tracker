@@ -187,7 +187,7 @@ def calculate_benefits(
         # Measured to inclusion: the earlier of exit and 2026-12-31. Through
         # 0.2.0 this was measured to exit (or today) and kept growing after
         # the gain had already been included — 10% -> 15% for a 2020 investment
-        # from 2027-03-15, 0% -> 10% -> 15% for a 2022 one.
+        # from 2027-03-02, 0% -> 10% -> 15% for a 2022 one.
         inclusion_dt = min(exit_dt, OZ1_INCLUSION_DATE)
         if _held_at_least(inv_date, inclusion_dt, 7):
             stepup_pct = OZ1_7YR_STEPUP_PCT

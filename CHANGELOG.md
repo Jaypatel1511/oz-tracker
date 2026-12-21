@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.2.1] — unreleased
+## [0.2.1] — 2026-12-21
 
 A correction release for the OZ 1.0 basis step-up. The tract lookup stays
 non-functional and keeps failing loudly. Data URLs and data paths are unchanged.
